@@ -108,6 +108,52 @@ make all-tests   # both
 make clean
 ```
 
+## Example
+
+`make example` builds and runs [`examples/demo.sml`](examples/demo.sml), which
+renders a counter, a gauge, and a histogram together with `formatMetrics`,
+runs `formatValue` over a range of reals (including the non-finite cases),
+checks metric/label name validation, and catches the `Invalid` exception
+raised by a bad metric name (output is byte-identical under MLton and
+Poly/ML):
+
+```
+Rendered metrics (counter, gauge, histogram):
+# HELP http_requests_total Total HTTP requests handled
+# TYPE http_requests_total counter
+http_requests_total{method="GET",status="200"} 1027
+http_requests_total{method="POST",status="200"} 342
+
+# HELP temp_celsius Current temperature
+# TYPE temp_celsius gauge
+temp_celsius{room="server"} 21.5
+
+# HELP request_duration_seconds Request latency
+# TYPE request_duration_seconds histogram
+request_duration_seconds_bucket{le="0.1"} 1
+request_duration_seconds_bucket{le="0.5"} 3
+request_duration_seconds_bucket{le="1"} 4
+request_duration_seconds_bucket{le="+Inf"} 4
+request_duration_seconds_sum 1.2
+request_duration_seconds_count 4
+
+formatValue on representative reals:
+  1027
+  -5
+  21.5
+  +Inf
+  -Inf
+  NaN
+
+Name validation:
+  validName "http_requests_total" = true
+  validName "1bad"                 = false
+  validLabelName "a:b"             = false
+
+Invalid metric name raises Invalid:
+  caught: invalid metric name: 1bad
+```
+
 ## Project layout
 
 ```
