@@ -12,6 +12,31 @@ struct
   fun fmtLabels [] = ""
     | fmtLabels ls = "{" ^ String.concatWith "," (List.map (fn (k,v) => k ^ "=\"" ^ esc v ^ "\"") ls) ^ "}"
 
+  (* The shortest fixed-decimal representation of `a` (>= 0.0) that reparses
+     to the same real: search FIX(0), FIX(1), ... and stop at the first
+     round-trip. Unlike Real.toString, this is byte-identical across MLton
+     and Poly/ML (they agree on Real.fmt but not on shortest-repr choices).
+     Only a value whose exact decimal needs more than 15 fixed digits (very
+     small or very large non-integral magnitudes) falls back to scientific
+     notation, which the two compilers also render identically. *)
+  fun fmtShortest a =
+    let
+      fun tryDigits n =
+        if n > 15 then NONE
+        else
+          let val s = Real.fmt (StringCvt.FIX (SOME n)) a
+          in case Real.fromString s of
+                 SOME a' => if Real.== (a', a) then SOME s else tryDigits (n + 1)
+               | NONE => tryDigits (n + 1)
+          end
+    in
+      case tryDigits 0 of
+          SOME s => s
+        | NONE =>
+            String.translate (fn #"~" => "-" | #"E" => "e" | c => str c)
+              (Real.fmt (StringCvt.SCI (SOME 16)) a)
+    end
+
   (* Prometheus float formatting: bare integers for integral values, a leading
      "-" rather than SML's "~", and +Inf/-Inf/NaN for non-finite values. *)
   fun formatValue v =
@@ -24,7 +49,7 @@ struct
           val s =
             if Real.== (a, Real.realFloor a) andalso a < 1E15
             then Int.toString (Real.trunc a)
-            else String.translate (fn #"~" => "-" | c => str c) (Real.toString a)
+            else fmtShortest a
       in sign ^ s end
 
   fun formatSampleLine (name, { suffix, labels, value }) =
