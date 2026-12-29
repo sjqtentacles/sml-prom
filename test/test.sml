@@ -129,5 +129,10 @@ struct
                (expected, P.formatMetric (hist [] [(1.0, 2.0)]))
     val () = checkString "emitted once when supplied"
                (expected, P.formatMetric (hist [] [(1.0, 2.0), (Real.posInf, 3.0)]))
+
+    (* Poly/ML 5.9.2 reads these decimals as half their value. *)
+    val () = section "large powers of two"
+    val () = checkString "2^63" ("9223372036854775808", P.formatValue (Math.pow (2.0, 63.0)))
+    val () = checkString "-2^63" ("-9223372036854775808", P.formatValue (~ (Math.pow (2.0, 63.0))))
   in Harness.run () end
 end
