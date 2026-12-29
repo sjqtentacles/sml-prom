@@ -49,7 +49,9 @@ http_requests_total{method="POST",status="200"} 342
 ```
 
 `counter`/`gauge` validate the metric and label names, raising `Invalid` on
-violations of `[a-zA-Z_][a-zA-Z0-9_]*` (metric names may also contain `:`).
+violations of `[a-zA-Z_][a-zA-Z0-9_]*` (metric names may also contain `:`, in
+any position) and on a label name repeated within one label set. `histogram`
+also rejects the reserved label name `le`.
 
 ### Histograms
 
@@ -63,6 +65,9 @@ val h = Prom.histogram {
 (* emits _bucket{le="0.1"}, ... _bucket{le="+Inf"}, _sum, _count under one
    HELP/TYPE header *)
 ```
+
+The `+Inf` bucket is always generated from `count`; an infinite bound supplied
+in `buckets` is dropped.
 
 ### Float formatting
 

@@ -18,7 +18,8 @@ sig
   val formatValue : real -> string
 
   (* Metric and label name validity: [a-zA-Z_][a-zA-Z0-9_]* (metric names may
-     also contain ':'). Raises `Invalid` from the builders below on a bad name. *)
+     also contain ':', in any position). Raises `Invalid` from the builders
+     below on a bad name. *)
   exception Invalid of string
   val validName      : string -> bool   (* metric name (':' allowed)  *)
   val validLabelName : string -> bool   (* label name (no ':')        *)
@@ -26,7 +27,8 @@ sig
   (* Convenience to build a plain (suffix-less) sample. *)
   val sample : labels -> real -> sample
 
-  (* Typed builders. Each validates its name and label names, raising `Invalid`. *)
+  (* Typed builders. Each validates its name and label names, raising `Invalid`
+     on a bad name or on a label name repeated within one label set. *)
   val counter : { name : string, help : string, samples : (labels * real) list } -> metric
   val gauge   : { name : string, help : string, samples : (labels * real) list } -> metric
 
@@ -35,6 +37,8 @@ sig
 
   (* `histogram {name, help, observations}` renders, per observation, the
      cumulative `_bucket{le="..."}` series (plus the `+Inf` bucket), `_sum`, and
-     `_count`, all under one HELP/TYPE header. *)
+     `_count`, all under one HELP/TYPE header. The `+Inf` bucket always comes
+     from `count`: an infinite bound in `buckets` is dropped. `le` is reserved,
+     so using it in `labels` raises `Invalid`. *)
   val histogram : { name : string, help : string, observations : histObs list } -> metric
 end
