@@ -69,5 +69,65 @@ struct
                (contains "req_duration_seconds_sum" hOut)
     val () = check "histogram count 4"
                (contains "req_duration_seconds_count 4" hOut)
+
+    val () = section "large integral values"
+    (* Report an unexpected exception as a failed check, not an aborted run. *)
+    fun attempt f = f () handle e => "raised " ^ exnName e
+    val () = checkString "2^31 - 1" ("2147483647", attempt (fn () => P.formatValue 2147483647.0))
+    val () = checkString "2^31" ("2147483648", attempt (fn () => P.formatValue 2147483648.0))
+    val () = checkString "-2^31" ("-2147483648", attempt (fn () => P.formatValue ~2147483648.0))
+    val () = checkString "-2^31 - 1" ("-2147483649", attempt (fn () => P.formatValue ~2147483649.0))
+    val () = checkString "10^15 - 1" ("999999999999999", attempt (fn () => P.formatValue 999999999999999.0))
+    val () = checkString "10^15" ("1000000000000000", attempt (fn () => P.formatValue 1E15))
+
+    val () = section "HELP escaping"
+    val () = checkString "line feed and backslash escaped, quote kept"
+               ("# HELP m a\\nb\\\\c\"d\n# TYPE m gauge\n",
+                P.formatMetric { name = "m", help = "a\nb\\c\"d", typ = "gauge", samples = [] })
+
+    val () = section "metric names starting with a colon"
+    val () = checkBool "leading colon valid" (true, P.validName ":up")
+    val () = checkBool "lone colon valid" (true, P.validName ":")
+    val () = checkBool "digit after leading colon" (true, P.validName ":1")
+    val () = checkBool "label with leading colon invalid" (false, P.validLabelName ":up")
+    val () = checkString "counter accepts leading colon"
+               ("# HELP :up h\n# TYPE :up counter\n:up 1\n",
+                attempt (fn () => P.formatMetric
+                  (P.counter { name = ":up", help = "h", samples = [([], 1.0)] })))
+
+    val () = section "label sets"
+    fun raisesInvalid name f =
+      check name ((ignore (f ()); false) handle P.Invalid _ => true | _ => false)
+    fun hist labels buckets =
+      P.histogram { name = "h", help = "h",
+                    observations = [ { labels = labels, buckets = buckets,
+                                       sum = 1.0, count = 3.0 } ] }
+    val () = raisesInvalid "counter rejects a repeated label"
+               (fn () => P.counter { name = "c", help = "h",
+                                     samples = [([("a","1"),("a","2")], 5.0)] })
+    val () = raisesInvalid "gauge rejects a non-adjacent repeated label"
+               (fn () => P.gauge { name = "g", help = "h",
+                                   samples = [([("a","1"),("b","2"),("a","1")], 5.0)] })
+    val () = raisesInvalid "histogram rejects a repeated label"
+               (fn () => hist [("a","1"),("a","2")] [(0.1, 1.0)])
+    val () = raisesInvalid "histogram rejects the reserved label le"
+               (fn () => hist [("le","x")] [(0.1, 1.0)])
+    val () = checkString "same label name in different samples is fine"
+               ("# HELP c h\n# TYPE c counter\nc{a=\"1\"} 5\nc{a=\"2\"} 6\n",
+                P.formatMetric (P.counter { name = "c", help = "h",
+                                            samples = [([("a","1")], 5.0), ([("a","2")], 6.0)] }))
+    val () = checkString "le is an ordinary label on a counter"
+               ("# HELP c h\n# TYPE c counter\nc{le=\"1\"} 5\n",
+                P.formatMetric (P.counter { name = "c", help = "h",
+                                            samples = [([("le","1")], 5.0)] }))
+
+    val () = section "histogram +Inf bucket"
+    val expected =
+      "# HELP h h\n# TYPE h histogram\nh_bucket{le=\"1\"} 2\n\
+      \h_bucket{le=\"+Inf\"} 3\nh_sum 1\nh_count 3\n"
+    val () = checkString "generated when absent"
+               (expected, P.formatMetric (hist [] [(1.0, 2.0)]))
+    val () = checkString "emitted once when supplied"
+               (expected, P.formatMetric (hist [] [(1.0, 2.0), (Real.posInf, 3.0)]))
   in Harness.run () end
 end

@@ -9,6 +9,10 @@ struct
   fun esc s =
     String.translate (fn #"\"" => "\\\"" | #"\\" => "\\\\" | #"\n" => "\\n" | c => str c) s
 
+  (* HELP text escapes only backslash and line feed; quotes stay as they are. *)
+  fun escHelp s =
+    String.translate (fn #"\\" => "\\\\" | #"\n" => "\\n" | c => str c) s
+
   fun fmtLabels [] = ""
     | fmtLabels ls = "{" ^ String.concatWith "," (List.map (fn (k,v) => k ^ "=\"" ^ esc v ^ "\"") ls) ^ "}"
 
@@ -48,7 +52,7 @@ struct
           val a = Real.abs v
           val s =
             if Real.== (a, Real.realFloor a) andalso a < 1E15
-            then Int.toString (Real.trunc a)
+            then LargeInt.toString (Real.toLargeInt IEEEReal.TO_ZERO a)
             else fmtShortest a
       in sign ^ s end
 
@@ -56,7 +60,7 @@ struct
     name ^ suffix ^ fmtLabels labels ^ " " ^ formatValue value ^ "\n"
 
   fun formatMetric { name, help, typ, samples } =
-    "# HELP " ^ name ^ " " ^ help ^ "\n"
+    "# HELP " ^ name ^ " " ^ escHelp help ^ "\n"
     ^ "# TYPE " ^ name ^ " " ^ typ ^ "\n"
     ^ String.concat (List.map (fn s => formatSampleLine (name, s)) samples)
 
@@ -65,14 +69,16 @@ struct
   exception Invalid of string
 
   fun isNameStart c = Char.isAlpha c orelse c = #"_"
-  fun isNameCont c = Char.isAlphaNum c orelse c = #"_"
 
   fun validWith colonOk s =
-    case String.explode s of
-        [] => false
-      | c :: rest =>
-          isNameStart c
-          andalso List.all (fn ch => isNameCont ch orelse (colonOk andalso ch = #":")) rest
+    let
+      fun start c = isNameStart c orelse (colonOk andalso c = #":")
+      fun cont c = start c orelse Char.isDigit c
+    in
+      case String.explode s of
+          [] => false
+        | c :: rest => start c andalso List.all cont rest
+    end
 
   fun validName s = validWith true s
   fun validLabelName s = validWith false s
@@ -82,9 +88,12 @@ struct
   fun checkName name =
     if validName name then () else raise Invalid ("invalid metric name: " ^ name)
 
-  fun checkLabels labels =
-    List.app (fn (k, _) =>
-      if validLabelName k then () else raise Invalid ("invalid label name: " ^ k)) labels
+  fun checkLabels [] = ()
+    | checkLabels ((k, _) :: rest) =
+        if not (validLabelName k) then raise Invalid ("invalid label name: " ^ k)
+        else if List.exists (fn (k', _) => k' = k) rest then
+          raise Invalid ("duplicate label name: " ^ k)
+        else checkLabels rest
 
   fun simpleMetric (typ, { name, help, samples }) =
     (checkName name;
@@ -100,12 +109,19 @@ struct
   fun histogram { name, help, observations } =
     let
       val () = checkName name
-      val () = List.app (fn { labels, ... } => checkLabels labels) observations
+      fun checkObs { labels, buckets, sum, count } =
+        (checkLabels labels;
+         if List.exists (fn (k, _) => k = "le") labels
+         then raise Invalid "reserved histogram label name: le" else ())
+      val () = List.app checkObs observations
       fun obsSamples { labels, buckets, sum, count } =
-        let val bucketSamples =
+        let (* The +Inf bucket is always generated from `count`, so a
+               caller-supplied one is dropped rather than emitted twice. *)
+            val finite = List.filter (fn (le, _) => not (Real.== (le, Real.posInf))) buckets
+            val bucketSamples =
               List.map (fn (le, cumulative) =>
                 { suffix = "_bucket", labels = ("le", formatValue le) :: labels,
-                  value = cumulative }) buckets
+                  value = cumulative }) finite
             val infSample =
               { suffix = "_bucket", labels = ("le", "+Inf") :: labels, value = count }
             val sumSample = { suffix = "_sum", labels = labels, value = sum }
